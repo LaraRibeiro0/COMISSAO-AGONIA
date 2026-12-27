@@ -293,6 +293,8 @@ function vInicio() {
 const lucroFds = () => soma(D.fins_de_semana, 'lucro_final');
 const lucroEventos = () => soma(D.eventos, 'nota_lucro');
 const lucroTotal = () => lucroFds() + lucroEventos();
+// dinheiro que passou da comissão anterior (alterável nas Definições)
+const saldoAntiga = () => cfgNum('saldo_antiga_comissao', 3000);
 
 function vDashboard() {
   const hoje = hojeIso();
@@ -303,14 +305,12 @@ function vDashboard() {
   const fds = fdsPorSabado(sab);
 
   const totalPatroc = soma(D.patrocinios.filter(p => p.tipo === 'dinheiro'), 'valor');
-  const dinheiro = lucro + totalPatroc;
+  const dinheiro = lucro + totalPatroc + saldoAntiga();
   const objetivo = cfgNum('objetivo_dinheiro', 80000);
   const pct = objetivo > 0 ? Math.min(100, dinheiro / objetivo * 100) : 0;
   const pctTxt = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: pct < 10 ? 1 : 0 }).format(pct >= 99.5 && dinheiro < objetivo ? 99 : pct);
   const totalFins = Math.max(0, Math.round(cfgNum('objetivo_fins_semana', 100)));
 
-  const encSemana = fds ? ocorrencias().filter(o => o.fds.id === fds.id && !o.removida).sort((a, b) => a.data.localeCompare(b.data)) : [];
-  const porEncomendar = encSemana.filter(o => !o.encomendada_em).length;
 
   // contas a pagar (categorias com valor total definido, ex.: renda)
   const contas = D.categorias_despesa.filter(c => c.total_a_pagar != null && Number(c.total_a_pagar) > 0)
@@ -333,7 +333,7 @@ function vDashboard() {
       <div class="kpi-valor">${eur(objetivo)}</div>
       <div class="barra grossa"><i style="width:${pct.toFixed(1)}%"></i></div>
       <div class="obj-linha"><b>${pctTxt}%</b> do objetivo concluído</div>
-      <div class="sub">${dinheiro < objetivo ? `Faltam ${eur(objetivo - dinheiro)}` : 'Objetivo atingido! 🎉'} · lucro + patrocínios: ${eur(dinheiro)}</div>
+      <div class="sub">${dinheiro < objetivo ? `Faltam ${eur(objetivo - dinheiro)}` : 'Objetivo atingido! 🎉'} · dinheiro total: ${eur(dinheiro)}</div>
     </div>
     <div class="cartao"><div class="kpi-rotulo">Total de despesas</div><div class="kpi-valor">${eur(totalDesp)}</div></div>
     <div class="cartao"><div class="kpi-rotulo">Total de patrocínios</div><div class="kpi-valor">${eur(totalPatroc)}</div></div>
@@ -344,11 +344,6 @@ function vDashboard() {
       <div class="sub">${realizados < totalFins ? `Faltam ${totalFins - realizados}` : 'Todos realizados! 🎉'}</div>
     </div>
   </div>
-
-  ${encSemana.length ? `<div class="cartao">
-    <h3>Encomendas desta semana ${porEncomendar ? `<span class="etiqueta pendente">${porEncomendar} por fazer</span>` : '<span class="etiqueta feito">Tudo encomendado</span>'}</h3>
-    <ul class="lista">${encSemana.map(linhaEncomenda).join('')}</ul>
-  </div>` : ''}
 
   ${contas.length ? `<div class="cartao">
     <h3>Contas a pagar</h3>
@@ -384,7 +379,6 @@ function vCalendario() {
   const inicio = addDias(new Date(ano, mes, 1), -desloc);
   const hoje = hojeIso();
 
-  const encs = ocorrencias().filter(o => !o.removida);
   let celulas = '';
   for (let i = 0; i < semanas * 7; i++) {
     const dia = addDias(inicio, i), d = iso(dia), dow = dia.getDay();
@@ -401,8 +395,6 @@ function vCalendario() {
         ${pintar ? `<span class="eq">${esc(nomeCurto(eq.nome))}</span>` : ''}
         ${evs.map(e => `<span class="ev${e.todas_equipas ? ' todas' : ''}" style="--c:${esc(equipa(e.equipa_id)?.cor || '#8b5a2b')}">${esc(e.nome)}</span>`).join('')}
         ${reus.map(r => `<span class="ev reu">🗣️ ${esc(r.titulo)}</span>`).join('')}
-        ${encs.filter(o => o.data === d && visivelEquipa(o.fds.equipa_id)).map(o =>
-          `<span class="ev enc${o.encomendada_em ? ' ok' : ''}">${o.encomendada_em ? '✓' : '🛒'} ${esc(porId('categorias_despesa', o.categoria_id)?.nome || 'Encomenda')}</span>`).join('')}
       </div>`;
   }
 
@@ -423,7 +415,7 @@ function vCalendario() {
     ${['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'].map(x => `<div class="cab">${x}</div>`).join('')}
     ${celulas}
   </div>
-  <p class="dica" style="margin-top:12px">Toca num sábado ou domingo para definir a equipa, a ementa, as despesas e o lucro. Toca noutro dia para criar um evento ou ver as encomendas. 🛒 = por encomendar · ✓ = encomendado.</p>
+  <p class="dica" style="margin-top:12px">Toca num sábado ou domingo para definir a equipa, a ementa, as despesas e o lucro. Toca noutro dia para criar um evento ou uma reunião.</p>
   <button class="fab" data-acao="novoEvento" data-data="${hoje}">+ Evento</button>`;
 }
 
@@ -443,8 +435,6 @@ function abrirDia(d) {
       : `<p class="dica" style="margin:0 0 4px">Ainda não foi definido.</p><div class="acoes"><span class="btn primario bloco">Definir fim de semana</span></div>`}
     </div>`;
   }
-  const encDia = ocorrencias().filter(o => o.data === d && !o.removida);
-  if (encDia.length) html += `<div class="grupo-titulo">Encomendas</div><ul class="lista">${encDia.map(linhaEncomenda).join('')}</ul>`;
   if (reus.length) html += `<div class="grupo-titulo">Reuniões</div><ul class="lista">${reus.map(r => `
     <li class="toque" data-acao="abrirReuniao" data-id="${r.id}"><div class="princ"><b>🗣️ ${esc(r.titulo)}</b><div class="sub">${r.hora ? hhmm(r.hora) + ' · ' : ''}${esc(r.local || '')}</div></div><span class="sub">›</span></li>`).join('')}</ul>`;
   html += `<div class="grupo-titulo">Eventos</div>`;
@@ -478,20 +468,12 @@ function abrirFds(sab) {
     <div class="balanco">
       <div><span>Lucro final</span><b class="pos">${fds.lucro_final != null ? eur(fds.lucro_final) : '—'}</b></div>
       <div><span>Despesas</span><b>${eur(soma(desp, 'preco'))}</b></div>
-      <div><span>Encomendas</span><b>${(() => { const o = ocorrencias().filter(x => x.fds.id === fds.id && !x.removida); return `${o.filter(x => x.encomendada_em).length}/${o.length}`; })()}</b></div>
+      <div><span>Equipa</span><b>${esc(equipa(fds.equipa_id)?.nome || '—')}</b></div>
     </div>
     <div class="grupo-titulo">Despesas deste fim de semana</div>
     <div class="total-linha"><span>Total</span><b>${eur(soma(desp, 'preco'))}</b></div>
     ${desp.length ? `<ul class="lista">${desp.map(linhaDespesa).join('')}</ul>` : '<div class="vazio">Sem despesas.</div>'}
     <div class="acoes"><button class="btn" data-acao="novaDespesa" data-fds="${fds.id}" data-volta="${sab}">+ Despesa</button></div>
-    ${(() => {
-      const encs = ocorrencias().filter(o => o.fds.id === fds.id).sort((a, b) => a.data.localeCompare(b.data));
-      if (!encs.length) return '';
-      const pendentes = encs.filter(o => !o.removida && !o.encomendada_em).length;
-      return `<div class="grupo-titulo">Encomendas desta semana</div>
-        <ul class="lista">${encs.map(linhaEncomenda).join('')}</ul>
-        ${pendentes ? `<div class="acoes"><button class="btn perigo" data-acao="removerSemana" data-fds="${fds.id}">Esta semana não se encomenda nada</button></div>` : ''}`;
-    })()}
     <div class="acoes"><button class="btn perigo" data-acao="apagarFds" data-id="${fds.id}">Apagar fim de semana</button></div>` : ''}`;
 
   abrirSheet(`Fim de semana ${fmtFds(sab)}`, html, el => {
@@ -2073,7 +2055,7 @@ const LISTAS = {
   funcoes: { titulo: 'Funções', exemplo: 'Ex.: Caixa' },
   responsabilidades: { titulo: 'Responsabilidades', exemplo: 'Ex.: Carne' },
   categorias_despesa: { titulo: 'Categorias de despesa', exemplo: 'Ex.: Carne' },
-  produtos: { titulo: 'Produtos (encomendas)', exemplo: 'Ex.: Frango' },
+  produtos: { titulo: 'Produtos (patrocínios em géneros)', exemplo: 'Ex.: Frango' },
   festa_categorias: { titulo: 'Categorias da festa', exemplo: 'Ex.: Fogo' },
   festa_responsaveis: { titulo: 'Responsáveis da festa', exemplo: 'Ex.: Ricardo (Agência)' },
   santos: { titulo: 'Santos (procissão)', exemplo: 'Ex.: São José' },
@@ -2085,14 +2067,44 @@ const fmtQuando = iso => {
 };
 
 function vListas() {
-  const secs = [['despesas', 'Despesas'], ['encomendas', 'Encomendas'], ['patrocinios', 'Patrocínios'], ['config', 'Configuração']];
+  if (S.listaSec === 'encomendas') S.listaSec = 'lucro';
+  const secs = [['despesas', 'Despesas'], ['lucro', 'Lucro'], ['patrocinios', 'Patrocínios'], ['config', 'Configuração']];
   return `<div class="segmentos">${secs.map(([k, t]) =>
     `<button class="seg${S.listaSec === k ? ' ativo' : ''}" data-acao="listaSec" data-sec="${k}">${t}</button>`).join('')}</div>`
-    + (S.listaSec === 'despesas' ? vDespesas() : S.listaSec === 'encomendas' ? vEncomendas()
+    + (S.listaSec === 'despesas' ? vDespesas() : S.listaSec === 'lucro' ? vLucro()
       : S.listaSec === 'patrocinios' ? vPatrocinios() : vConfig());
 }
 
-function vEncomendas() {
+function vLucro() {
+  const hoje = hojeIso();
+  const ver = S.lucroVer || 'tudo';
+  const linhas = [
+    ...(ver === 'eventos' ? [] : D.fins_de_semana.map(f => ({ tipo: 'fds', data: f.data_sabado, f }))),
+    ...(ver === 'fds' ? [] : D.eventos.map(e => ({ tipo: 'ev', data: e.data, e }))),
+  ].sort((a, b) => b.data.localeCompare(a.data));
+  const pil = (k, t) => `<button class="pilula${ver === k ? ' ativo' : ''}" data-acao="lucroVer" data-ver="${k}">${t}</button>`;
+  const futuro = d => d > hoje;
+  return `
+  <div class="cartao">
+    <div class="total-linha" style="margin:0 0 6px"><span>Lucro total</span><b class="pos">${eur(lucroTotal())}</b></div>
+    <div class="resumo-linha"><span>Fins de semana (${D.fins_de_semana.filter(f => f.lucro_final != null).length})</span><b>${eur(lucroFds())}</b></div>
+    <div class="resumo-linha"><span>Eventos (${D.eventos.filter(e => e.nota_lucro != null).length})</span><b>${eur(lucroEventos())}</b></div>
+  </div>
+  <div class="pilulas">${pil('tudo', 'Tudo')}${pil('fds', 'Fins de semana')}${pil('eventos', 'Eventos')}</div>
+  ${linhas.length ? `<div class="cartao" style="padding:4px 14px"><ul class="lista">${linhas.map(l => l.tipo === 'fds' ? `
+    <li class="toque${futuro(l.data) ? ' inativa' : ''}" data-acao="abrirFds" data-sab="${l.f.data_sabado}">
+      <span class="ponto" style="--c:${esc(equipa(l.f.equipa_id)?.cor || '#ccc')}"></span>
+      <div class="princ"><b>${fmtFds(l.f.data_sabado).replace(/ \d{4}$/, '')}</b><div class="sub">Fim de semana · ${esc(equipa(l.f.equipa_id)?.nome || 'Sem equipa')}</div></div>
+      <span class="valor${l.f.lucro_final != null ? ' pos' : ''}">${l.f.lucro_final != null ? eur(l.f.lucro_final) : '—'}</span></li>` : `
+    <li class="toque${futuro(l.data) ? ' inativa' : ''}" data-acao="editarEvento" data-id="${l.e.id}">
+      <span class="estado-ponto">🎉</span>
+      <div class="princ"><b>${esc(l.e.nome)}</b><div class="sub">Evento · ${fmtDatasEvento(l.e)}</div></div>
+      <span class="valor${l.e.nota_lucro != null ? ' pos' : ''}">${l.e.nota_lucro != null ? eur(l.e.nota_lucro) : '—'}</span></li>`).join('')}</ul></div>`
+    : '<div class="vazio">Ainda não há nada registado.</div>'}
+  <p class="dica">Toca num fim de semana ou evento para alterar o lucro.</p>`;
+}
+
+function vEncomendasAntigo() {
   const fixas = [...D.encomendas_fixas].sort((a, b) => (b.ativa - a.ativa) || a.dia_semana - b.dia_semana);
   let feitas = ocorrencias().filter(o => o.encomendada_em && !o.removida);
   if (S.encCat) feitas = feitas.filter(o => o.categoria_id === Number(S.encCat));
@@ -2139,6 +2151,7 @@ function vConfig() {
         <li class="toque" data-acao="definicao" data-tipo="objetivo"><div class="princ">Objetivo de dinheiro</div><b>${eur(cfgNum('objetivo_dinheiro', 80000))}</b><span class="sub">›</span></li>
         <li class="toque" data-acao="definicao" data-tipo="fins"><div class="princ">Total de fins de semana</div><b>${Math.round(cfgNum('objetivo_fins_semana', 100))}</b><span class="sub">›</span></li>
         <li class="toque" data-acao="definicao" data-tipo="festa"><div class="princ">Dias da festa</div><b>${fi && ff ? `${fmtCurta(fi)} a ${fmtCurta(ff)}` : '—'}</b><span class="sub">›</span></li>
+        <li class="toque" data-acao="definicao" data-tipo="antiga"><div class="princ">Total da antiga comissão</div><b>${eur(saldoAntiga())}</b><span class="sub">›</span></li>
         <li class="toque" data-acao="definicao" data-tipo="figurado"><div class="princ">Preço por figurado</div><b>${eur(precoFigurado())}</b><span class="sub">›</span></li>
       </ul>
     </div>
@@ -2180,7 +2193,8 @@ function vConfig() {
       <div class="resumo-linha"><span>Lucro dos fins de semana</span><b>${eur(lucroFds())}</b></div>
       <div class="resumo-linha"><span>Lucro dos eventos</span><b>${eur(lucroEventos())}</b></div>
       <div class="resumo-linha"><span>Patrocínios em dinheiro</span><b>${eur(patroc)}</b></div>
-      <div class="total-linha" style="margin:8px 0 0"><span>Total</span><b class="pos">${eur(lucro + patroc)}</b></div>
+      <div class="resumo-linha toque" data-acao="definicao" data-tipo="antiga"><span>Total da antiga comissão ✏️</span><b>${eur(saldoAntiga())}</b></div>
+      <div class="total-linha" style="margin:8px 0 0"><span>Total</span><b class="pos">${eur(lucro + patroc + saldoAntiga())}</b></div>
     </div>`;
     })() + `
     <button class="btn bloco perigo" data-acao="sair" style="margin-top:8px">Terminar sessão</button>`;
@@ -2201,7 +2215,7 @@ function abrirItem(tabela, id) {
     ${tabela === 'produtos' ? `
       <div class="campo"><label>Categoria (opcional)</label>
         <select name="categoria_id">${optsLista('categorias_despesa', x?.categoria_id, 'Nenhuma')}</select></div>
-      <p class="dica">Nas encomendas desta categoria, este produto aparece primeiro.</p>` : ''}
+` : ''}
     ${tabela === 'festa_categorias' ? `
       <div class="campo"><label>Ícone (emoji, opcional)</label><input name="icone" maxlength="4" placeholder="Ex.: 🎆" value="${esc(x?.icone)}"></div>` : ''}
     <div class="acoes">
@@ -2274,7 +2288,7 @@ async function exportarExcel() {
     const lucro = lucroTotal(), patroc = soma(D.patrocinios.filter(p => p.tipo === 'dinheiro'), 'valor');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['Comissão Senhor da Agonia — exportado em', new Date().toLocaleString('pt-PT')],
-      [], ['Lucro dos fins de semana (€)', lucroFds()], ['Lucro dos eventos (€)', lucroEventos()], ['Patrocínios em dinheiro (€)', patroc], ['Dinheiro total (€)', lucro + patroc],
+      [], ['Lucro dos fins de semana (€)', lucroFds()], ['Lucro dos eventos (€)', lucroEventos()], ['Patrocínios em dinheiro (€)', patroc], ['Total da antiga comissão (€)', saldoAntiga()], ['Dinheiro total (€)', lucro + patroc + saldoAntiga()],
       ['Total de despesas (€)', soma(D.despesas, 'preco')], ['Objetivo (€)', cfgNum('objetivo_dinheiro', 80000)],
       ['Total da festa (€)', soma(D.festa_atuacoes, 'preco') + totaisProcissao().total],
     ]), 'Resumo');
@@ -2296,13 +2310,15 @@ async function exportarExcel() {
 function abrirDefinicao(tipo) {
   const D_ = {
     objetivo: { titulo: 'Objetivo de dinheiro', campos: `<div class="campo"><label>Objetivo (€)</label><input name="v" type="text" inputmode="decimal" required value="${cfg('objetivo_dinheiro', '80000')}"></div>
-      <p class="dica">A página principal compara este valor com o lucro dos fins de semana + patrocínios em dinheiro.</p>` },
+      <p class="dica">A página principal compara este valor com o dinheiro total: lucro (fins de semana e eventos) + patrocínios em dinheiro + antiga comissão.</p>` },
     fins: { titulo: 'Total de fins de semana', campos: `<div class="campo"><label>Número total de fins de semana</label><input name="v" type="number" min="1" inputmode="numeric" required value="${cfg('objetivo_fins_semana', '100')}"></div>
       <p class="dica">Aparece como "8 de ${esc(cfg('objetivo_fins_semana', '100'))} fins de semana" na página principal.</p>` },
     festa: { titulo: 'Dias da festa', campos: `<div class="filtros">
       <div class="campo" style="flex:1"><label>Primeiro dia</label><input name="ini" type="date" required value="${cfg('festa_inicio', '')}"></div>
       <div class="campo" style="flex:1"><label>Último dia</label><input name="fim" type="date" required value="${cfg('festa_fim', '')}"></div></div>
       <p class="dica">Usado no botão "Todos os dias da festa".</p>` },
+    antiga: { titulo: 'Total da antiga comissão', campos: `<div class="campo"><label>Valor (€)</label><input name="v" type="text" inputmode="decimal" required value="${cfg('saldo_antiga_comissao', '3000')}"></div>
+      <p class="dica">Dinheiro que passou da comissão anterior. Soma ao dinheiro total da festa e conta para o objetivo.</p>` },
     figurado: { titulo: 'Preço por figurado', campos: `<div class="campo"><label>Preço (€)</label><input name="v" type="text" inputmode="decimal" required value="${cfg('preco_figurado', '10')}"></div>` },
   }[tipo];
   abrirSheet(D_.titulo, `<form id="f-def">${D_.campos}<div class="acoes"><button class="btn primario" type="submit">Guardar</button></div></form>`, el => {
@@ -2316,7 +2332,7 @@ function abrirDefinicao(tipo) {
       } else {
         const n = num(form.v.value);
         if (n == null || Number.isNaN(n) || n < 0) return toast('Valor inválido.', true);
-        const chave = { objetivo: 'objetivo_dinheiro', fins: 'objetivo_fins_semana', figurado: 'preco_figurado' }[tipo];
+        const chave = { objetivo: 'objetivo_dinheiro', fins: 'objetivo_fins_semana', figurado: 'preco_figurado', antiga: 'saldo_antiga_comissao' }[tipo];
         pares = { [chave]: tipo === 'fins' ? Math.round(n) : n };
       }
       acao(() => guardarConfig(pares), 'Guardado');
@@ -2411,6 +2427,7 @@ const ACOES = {
   tarefaReuniao: el => { const id = Number(el.dataset.reuniao); abrirTarefa(null, id, () => abrirReuniao(id)); },
   exportar: () => exportarExcel(),
   balancoTodos: () => { S.balancoTodos = !S.balancoTodos; render(); },
+  lucroVer: el => { S.lucroVer = el.dataset.ver; render(); },
   listaSec: el => { S.listaSec = el.dataset.sec; render(); window.scrollTo(0, 0); },
   novaEquipa: () => abrirEquipa(null),
   editarEquipa: el => abrirEquipa(Number(el.dataset.id)),
