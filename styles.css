@@ -311,3 +311,7 @@ li.prog.fora .princ, li.prog.fora .prog-hora { opacity: .45; }
 .visto { width: 28px; height: 28px; flex: none; border-radius: 7px; border: 2px solid #b9aa95; background: #fff; color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; padding: 0; }
 .visto.sim { background: var(--cafe); border-color: var(--cafe); }
 .cartaz-img { width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--linha); display: block; margin-bottom: 8px; }
+
+/* eventos: lucro e despesas */
+.ev-contas b { font-variant-numeric: tabular-nums; }
+.fixo { padding: 11px 12px; border: 1px dashed var(--linha); border-radius: 10px; background: #fff; font-weight: 600; color: var(--cafe); }

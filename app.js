@@ -289,11 +289,16 @@ function vInicio() {
     + (S.inicioSec === 'eventos' ? vEventos() : S.inicioSec === 'equipas' ? vEquipas() : vDashboard());
 }
 
+// lucro total: lucros finais de domingo + lucro dos eventos
+const lucroFds = () => soma(D.fins_de_semana, 'lucro_final');
+const lucroEventos = () => soma(D.eventos, 'nota_lucro');
+const lucroTotal = () => lucroFds() + lucroEventos();
+
 function vDashboard() {
   const hoje = hojeIso();
   const realizados = D.fins_de_semana.filter(f => iso(addDias(parse(f.data_sabado), 1)) <= hoje).length;
   const totalDesp = soma(D.despesas, 'preco');
-  const lucro = soma(D.fins_de_semana, 'lucro_final');
+  const lucro = lucroTotal();
   const sab = iso(sabadoDe(new Date()));
   const fds = fdsPorSabado(sab);
 
@@ -322,7 +327,7 @@ function vDashboard() {
   </div>
   <button class="link-equipas" data-acao="inicioSec" data-sec="equipas">👥 Ver equipas ›</button>
   <div class="grelha">
-    <div class="cartao largo"><div class="kpi-rotulo">Lucro total (soma dos lucros finais de domingo)</div><div class="kpi-valor pos">${eur(lucro)}</div></div>
+    <div class="cartao largo"><div class="kpi-rotulo">Lucro total (fins de semana + eventos)</div><div class="kpi-valor pos">${eur(lucro)}</div></div>
     <div class="cartao largo toque objetivo" data-acao="definicao" data-tipo="objetivo">
       <div class="cartao-topo" style="margin:0"><span class="kpi-rotulo">Objetivo</span><span class="editar">✏️ Alterar</span></div>
       <div class="kpi-valor">${eur(objetivo)}</div>
@@ -465,7 +470,7 @@ function abrirFds(sab) {
     <div class="campo"><label>Ementa de sábado</label><textarea name="ementa_sabado" placeholder="Ex.: frango, criolo, espetadas…">${esc(fds?.ementa_sabado)}</textarea></div>
     <div class="campo"><label>Ementa de domingo</label><textarea name="ementa_domingo" placeholder="Ex.: take-away de…">${esc(fds?.ementa_domingo)}</textarea></div>
     <div class="campo"><label>Lucro final (€)</label><input name="lucro_final" type="text" inputmode="decimal" placeholder="Preenche no domingo" value="${fds?.lucro_final ?? ''}"></div>
-    <p class="dica">Dinheiro líquido do fim de semana, já com o dinheiro dos eventos incluído.</p>
+    <p class="dica">Dinheiro líquido do fim de semana, sem o dinheiro dos eventos (esse regista-se no próprio evento).</p>
     ${autor(fds)}
     <div class="acoes"><button class="btn primario" type="submit">${fds ? 'Guardar' : 'Criar fim de semana'}</button></div>
   </form>
@@ -550,13 +555,16 @@ function abrirDespesa(id, fdsId, voltaSab, pre = {}) {
   // por defeito: o fim de semana mais recente que já começou (o "deste fim de semana")
   const hoje = hojeIso();
   const fdsRecente = fdsOrdenados().find(f => f.data_sabado <= hoje) ?? [...D.fins_de_semana].sort((a, b) => a.data_sabado.localeCompare(b.data_sabado))[0];
-  const fdsInicial = d ? (d.fim_de_semana_id ?? '') : (fdsId ?? fdsRecente?.id ?? '');
+  const eventoId = d ? d.evento_id : (pre.evento_id ?? null);
+  const fdsInicial = d ? (d.fim_de_semana_id ?? '') : (eventoId ? '' : (fdsId ?? fdsRecente?.id ?? ''));
   const voltar = pre.voltar ?? (voltaSab ? () => abrirFds(voltaSab) : null);
   const pessoaInicial = d ? d.pessoa_id : (pre.pessoa_id ?? sugerido(catInicial));
 
   const html = `
   <form id="f-desp">
-    <div class="campo"><label>Fim de semana</label><select name="fim_de_semana_id">${optsFds(fdsInicial, '— Sem fim de semana (ex.: renda) —')}</select></div>
+    ${eventoId
+      ? `<div class="campo"><label>Evento</label><div class="fixo">🎉 ${esc(porId('eventos', eventoId)?.nome || 'Evento')}</div></div>`
+      : `<div class="campo"><label>Fim de semana</label><select name="fim_de_semana_id">${optsFds(fdsInicial, '— Sem fim de semana (ex.: renda) —')}</select></div>`}
     <div class="campo"><label>Categoria</label><select name="categoria_id" required>${optsLista('categorias_despesa', catInicial)}</select></div>
     <div class="campo"><label>Nota</label><input name="descricao" type="text" placeholder="Ex.: 40 frangos" value="${esc(d?.descricao ?? pre.descricao)}"></div>
     <div class="campo"><label>Preço (€)</label><input name="preco" type="text" inputmode="decimal" required placeholder="0,00" value="${d?.preco ?? ''}"></div>
@@ -582,7 +590,8 @@ function abrirDespesa(id, fdsId, voltaSab, pre = {}) {
         data_encomenda: d ? d.data_encomenda : (pre.data_encomenda ?? hojeIso()),
         preco,
         descricao: f.get('descricao').trim() || null,
-        fim_de_semana_id: idOuNull(f.get('fim_de_semana_id')),
+        fim_de_semana_id: eventoId ? null : idOuNull(f.get('fim_de_semana_id')),
+        evento_id: eventoId,
       };
       acao(async () => {
         const novoId = await guardar('despesas', valores, d?.id);
@@ -632,6 +641,7 @@ function vEventos() {
       <div class="cartao-topo" style="margin:0"><b class="ev-nome">${esc(e.nome)}</b><span class="sub">${fmtDatasEvento(e)}</span></div>
       <div class="sub">👥 ${e.num_pessoas ?? '—'} pessoas · ${chipEquipa(e.equipa_id, e.todas_equipas)}</div>
       ${e.ementa ? `<div class="sub">🍽️ ${esc(e.ementa)}</div>` : ''}
+      <div class="sub ev-contas">💶 Lucro <b class="pos">${e.nota_lucro != null ? eur(e.nota_lucro) : '—'}</b> · Despesas <b>${eur(soma(D.despesas.filter(d => d.evento_id === e.id), 'preco'))}</b></div>
       ${resumoPatrocEvento(e.id) ? `<div class="sub">${resumoPatrocEvento(e.id)}</div>` : ''}
       ${resumoAssuntos(e.id) ? `<div style="margin-top:6px">${resumoAssuntos(e.id)}</div>` : ''}
       ${autor(e)}
@@ -644,6 +654,7 @@ function abrirEvento(id, data) {
   const assuntos = e ? D.evento_assuntos.filter(a => a.evento_id === e.id)
     .sort((a, b) => ['nao_tratado', 'a_tratar', 'tratado'].indexOf(a.estado) - ['nao_tratado', 'a_tratar', 'tratado'].indexOf(b.estado) || a.id - b.id) : [];
   const patroc = e ? D.patrocinios.filter(p => p.evento_id === e.id) : [];
+  const despEv = e ? D.despesas.filter(d => d.evento_id === e.id).sort((a, b) => b.id - a.id) : [];
   const html = `
   <form id="f-ev">
     <div class="campo"><label>Nome do evento</label><input name="nome" required placeholder="Ex.: Francesinhas" value="${esc(e?.nome)}"></div>
@@ -654,6 +665,8 @@ function abrirEvento(id, data) {
     <div class="campo"><label>Número de pessoas</label><input name="num_pessoas" type="number" min="0" inputmode="numeric" value="${e?.num_pessoas ?? ''}"></div>
     <div class="campo"><label>Equipa principal</label><select name="equipa_id">${optsLista('equipas', e?.equipa_id, '— Nenhuma —')}</select></div>
     <label class="campo-check"><input type="checkbox" name="todas_equipas" ${e?.todas_equipas ? 'checked' : ''}> Todas as equipas ajudam</label>
+    <div class="campo"><label>Lucro do evento (€)</label><input name="nota_lucro" type="text" inputmode="decimal" placeholder="Preenche no fim do evento" value="${e?.nota_lucro ?? ''}"></div>
+    <p class="dica" style="margin-top:-6px">Soma ao lucro total. Não incluas este dinheiro no lucro de domingo.</p>
     <div class="campo"><label>Ementa</label><textarea name="ementa" placeholder="Ex.: francesinhas, batata frita, sobremesa…">${esc(e?.ementa)}</textarea></div>
     <div class="campo"><label>Notas</label><textarea name="notas">${esc(e?.notas)}</textarea></div>
     ${autor(e)}
@@ -663,6 +676,14 @@ function abrirEvento(id, data) {
     </div>
   </form>
   ${e ? `
+    <div class="balanco">
+      <div><span>Lucro</span><b class="pos">${e.nota_lucro != null ? eur(e.nota_lucro) : '—'}</b></div>
+      <div><span>Despesas</span><b>${eur(soma(despEv, 'preco'))}</b></div>
+      <div><span>Pessoas</span><b>${e.num_pessoas ?? '—'}</b></div>
+    </div>
+    <div class="seccao-topo"><h2 class="seccao">Despesas do evento</h2><button class="btn peq" data-acao="despesaEvento" data-id="${e.id}">+ Despesa</button></div>
+    ${despEv.length ? `<ul class="lista cartao" style="padding:4px 14px">${despEv.map(d => linhaDespesa(d).replace('data-acao="editarDespesa"', `data-acao="editarDespesa" data-volta-evento="${e.id}"`)).join('')}</ul>`
+      : '<div class="vazio">Sem despesas neste evento.</div>'}
     <div class="seccao-topo"><h2 class="seccao">Patrocinadores</h2><button class="btn peq" data-acao="patrocinioEvento" data-id="${e.id}">+ Adicionar</button></div>
     ${patroc.length ? `<ul class="lista cartao" style="padding:4px 14px">${patroc.map(p => `
       <li class="toque" data-acao="editarPatrocinio" data-id="${p.id}" data-volta-evento="${e.id}">
@@ -685,6 +706,8 @@ function abrirEvento(id, data) {
       const f = new FormData(form);
       const dataI = f.get('data'), dataF = f.get('data_fim') || '';
       if (dataF && dataF < dataI) return toast('O "até ao dia" tem de ser depois do dia.', true);
+      const lucroEv = num(f.get('nota_lucro'));
+      if (lucroEv != null && Number.isNaN(lucroEv)) return toast('Lucro inválido.', true);
       const valores = {
         nome: f.get('nome').trim(),
         data: dataI,
@@ -692,6 +715,7 @@ function abrirEvento(id, data) {
         num_pessoas: f.get('num_pessoas') === '' ? null : parseInt(f.get('num_pessoas'), 10),
         equipa_id: idOuNull(f.get('equipa_id')),
         todas_equipas: f.get('todas_equipas') === 'on',
+        nota_lucro: lucroEv,
         ementa: f.get('ementa').trim() || null,
         notas: f.get('notas').trim() || null,
       };
@@ -889,7 +913,10 @@ function vDespesas() {
   const grupos = fdsOrdenados()
     .map(f => ({ f, itens: lista.filter(d => d.fim_de_semana_id === f.id) }))
     .filter(g => g.itens.length);
-  const semFds = lista.filter(d => d.fim_de_semana_id == null);
+  const semFds = lista.filter(d => d.fim_de_semana_id == null && !d.evento_id);
+  const gruposEv = S.despFds ? [] : [...D.eventos].sort((a, b) => b.data.localeCompare(a.data))
+    .map(e => ({ e, itens: lista.filter(d => d.evento_id === e.id) }))
+    .filter(g => g.itens.length);
 
   return `
   <div class="filtros">
@@ -903,10 +930,13 @@ function vDespesas() {
     <div class="grupo-titulo">${fmtFds(g.f.data_sabado)} · ${eur(soma(g.itens, 'preco'))}</div>
     <div class="cartao" style="padding:4px 14px"><ul class="lista">${g.itens.map(linhaDespesa).join('')}</ul></div>`).join('')
     : ''}
+  ${gruposEv.map(g => `
+    <div class="grupo-titulo">🎉 ${esc(g.e.nome)} · ${fmtDatasEvento(g.e)} · ${eur(soma(g.itens, 'preco'))}</div>
+    <div class="cartao" style="padding:4px 14px"><ul class="lista">${g.itens.map(linhaDespesa).join('')}</ul></div>`).join('')}
   ${semFds.length ? `
     <div class="grupo-titulo">Sem fim de semana · ${eur(soma(semFds, 'preco'))}</div>
     <div class="cartao" style="padding:4px 14px"><ul class="lista">${[...semFds].sort((a, b) => (b.data_encomenda || '').localeCompare(a.data_encomenda || '')).map(linhaDespesa).join('')}</ul></div>` : ''}
-  ${!grupos.length && !semFds.length ? '<div class="vazio">Sem despesas para estes filtros.</div>' : ''}
+  ${!grupos.length && !semFds.length && !gruposEv.length ? '<div class="vazio">Sem despesas para estes filtros.</div>' : ''}
   <button class="fab" data-acao="novaDespesa" data-fds="${esc(S.despFds)}">+ Despesa</button>`;
 }
 
@@ -2142,12 +2172,13 @@ function vConfig() {
           <span class="sub">›</span></li>`).join('')}</ul>` : '<div class="vazio">Lista vazia.</div>'}
       <div class="acoes"><button class="btn bloco peq" data-acao="novoItem" data-tabela="${t}">+ Adicionar</button></div>
     </div>`).join('') + (() => {
-      const lucro = soma(D.fins_de_semana, 'lucro_final');
+      const lucro = lucroTotal();
       const patroc = soma(D.patrocinios.filter(p => p.tipo === 'dinheiro'), 'valor');
       return `
     <div class="cartao">
       <h3>Dinheiro total da festa</h3>
-      <div class="resumo-linha"><span>Lucro dos fins de semana</span><b>${eur(lucro)}</b></div>
+      <div class="resumo-linha"><span>Lucro dos fins de semana</span><b>${eur(lucroFds())}</b></div>
+      <div class="resumo-linha"><span>Lucro dos eventos</span><b>${eur(lucroEventos())}</b></div>
       <div class="resumo-linha"><span>Patrocínios em dinheiro</span><b>${eur(patroc)}</b></div>
       <div class="total-linha" style="margin:8px 0 0"><span>Total</span><b class="pos">${eur(lucro + patroc)}</b></div>
     </div>`;
@@ -2240,10 +2271,10 @@ async function exportarExcel() {
     toast('A preparar o Excel…');
     const XLSX = await import('https://cdn.jsdelivr.net/npm/xlsx@0.18.5/+esm');
     const wb = XLSX.utils.book_new();
-    const lucro = soma(D.fins_de_semana, 'lucro_final'), patroc = soma(D.patrocinios.filter(p => p.tipo === 'dinheiro'), 'valor');
+    const lucro = lucroTotal(), patroc = soma(D.patrocinios.filter(p => p.tipo === 'dinheiro'), 'valor');
     XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
       ['Comissão Senhor da Agonia — exportado em', new Date().toLocaleString('pt-PT')],
-      [], ['Lucro dos fins de semana (€)', lucro], ['Patrocínios em dinheiro (€)', patroc], ['Dinheiro total (€)', lucro + patroc],
+      [], ['Lucro dos fins de semana (€)', lucroFds()], ['Lucro dos eventos (€)', lucroEventos()], ['Patrocínios em dinheiro (€)', patroc], ['Dinheiro total (€)', lucro + patroc],
       ['Total de despesas (€)', soma(D.despesas, 'preco')], ['Objetivo (€)', cfgNum('objetivo_dinheiro', 80000)],
       ['Total da festa (€)', soma(D.festa_atuacoes, 'preco') + totaisProcissao().total],
     ]), 'Resumo');
@@ -2308,9 +2339,12 @@ const ACOES = {
   editarEvento: el => abrirEvento(Number(el.dataset.id)),
   novaDespesa: el => abrirDespesa(null, el.dataset.fds ? Number(el.dataset.fds) : null, el.dataset.volta),
   editarDespesa: el => {
+    const ev = el.dataset.voltaEvento ? Number(el.dataset.voltaEvento) : null;
+    if (ev) return abrirDespesa(Number(el.dataset.id), null, null, { voltar: () => abrirEvento(ev) });
     const voltaSab = el.closest('#sheet-corpo') ? fdsDaDespesa(Number(el.dataset.id)) : null;
     abrirDespesa(Number(el.dataset.id), null, voltaSab);
   },
+  despesaEvento: el => { const id = Number(el.dataset.id); abrirDespesa(null, null, null, { evento_id: id, voltar: () => abrirEvento(id) }); },
   novoFestaItem: () => escolherCategoriaFesta(),
   novoFestaCat: el => abrirAtuacao(null, Number(el.dataset.cat)),
   editarAtuacao: el => abrirAtuacao(Number(el.dataset.id)),
